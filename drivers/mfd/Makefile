@@ -303,3 +303,4 @@ obj-$(CONFIG_MFD_RSMU_SPI)	+= rsmu_spi.o rsmu_core.o
 obj-$(CONFIG_MFD_UPBOARD_FPGA)	+= upboard-fpga.o
 
 obj-$(CONFIG_MFD_LOONGSON_SE)	+= loongson-se.o
+obj-$(CONFIG_MFD_MICROCHIP_LAN9645X_SPI) += lan9645x-spi.o
