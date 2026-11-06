@@ -18,12 +18,14 @@
 #include <linux/if_vlan.h>
 #include <linux/rtnetlink.h>
 #include <net/switchdev.h>
+#include <net/dsa_stubs.h>
 
 static bool switchdev_obj_eq(const struct switchdev_obj *a,
 			     const struct switchdev_obj *b)
 {
 	const struct switchdev_obj_port_vlan *va, *vb;
 	const struct switchdev_obj_port_mdb *ma, *mb;
+	const struct switchdev_obj_node_hsr *ha, *hb;
 
 	if (a->id != b->id || a->orig_dev != b->orig_dev)
 		return false;
@@ -41,6 +43,11 @@ static bool switchdev_obj_eq(const struct switchdev_obj *a,
 		mb = SWITCHDEV_OBJ_PORT_MDB(b);
 		return ma->vid == mb->vid &&
 			ether_addr_equal(ma->addr, mb->addr);
+	case SWITCHDEV_OBJ_ID_NODE_HSR:
+		ha = SWITCHDEV_OBJ_NODE_HSR(a);
+		hb = SWITCHDEV_OBJ_NODE_HSR(b);
+		return ha->hsr == hb->hsr &&
+		       ether_addr_equal(ha->addr_A, hb->addr_A);
 	default:
 		break;
 	}
@@ -214,6 +221,8 @@ static size_t switchdev_obj_size(const struct switchdev_obj *obj)
 		return sizeof(struct switchdev_obj_port_mdb);
 	case SWITCHDEV_OBJ_ID_HOST_MDB:
 		return sizeof(struct switchdev_obj_port_mdb);
+	case SWITCHDEV_OBJ_ID_NODE_HSR:
+		return sizeof(struct switchdev_obj_node_hsr);
 	default:
 		BUG();
 	}
@@ -707,6 +716,12 @@ int switchdev_handle_fdb_event_to_device(struct net_device *dev, unsigned long e
 }
 EXPORT_SYMBOL_GPL(switchdev_handle_fdb_event_to_device);
 
+static bool switchdev_lower_is_dsa_conduit(struct net_device *dev,
+					   struct net_device *lower_dev)
+{
+	return dsa_lower_is_conduit(dev, lower_dev);
+}
+
 static int __switchdev_handle_port_obj_add(struct net_device *dev,
 			struct switchdev_notifier_port_obj_info *port_obj_info,
 			bool (*check_cb)(const struct net_device *dev),
@@ -740,6 +755,9 @@ static int __switchdev_handle_port_obj_add(struct net_device *dev,
 	 */
 	netdev_for_each_lower_dev(dev, lower_dev, iter) {
 		if (netif_is_bridge_master(lower_dev))
+			continue;
+
+		if (switchdev_lower_is_dsa_conduit(dev, lower_dev))
 			continue;
 
 		/* When searching for switchdev interfaces that are neighbors
@@ -853,6 +871,9 @@ static int __switchdev_handle_port_obj_del(struct net_device *dev,
 		if (netif_is_bridge_master(lower_dev))
 			continue;
 
+		if (switchdev_lower_is_dsa_conduit(dev, lower_dev))
+			continue;
+
 		/* When searching for switchdev interfaces that are neighbors
 		 * of foreign ones, and @dev is a bridge, do not recurse on the
 		 * foreign interface again, it was already visited.
@@ -962,6 +983,9 @@ static int __switchdev_handle_port_attr_set(struct net_device *dev,
 	 */
 	netdev_for_each_lower_dev(dev, lower_dev, iter) {
 		if (netif_is_bridge_master(lower_dev))
+			continue;
+
+		if (switchdev_lower_is_dsa_conduit(dev, lower_dev))
 			continue;
 
 		err = __switchdev_handle_port_attr_set(lower_dev, port_attr_info,

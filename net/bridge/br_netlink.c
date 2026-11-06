@@ -20,6 +20,9 @@
 #include "br_private_tunnel.h"
 #include "br_private_mcast_eht.h"
 
+#define IFLA_BRIDGE_VLAN_ID_MAX 4095
+#define IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES (((IFLA_BRIDGE_VLAN_ID_MAX + 1) + 7) / 8)
+
 static int __get_num_vlan_infos(struct net_bridge_vlan_group *vg,
 				u32 filter_mask)
 {
@@ -806,12 +809,16 @@ static int br_afspec(struct net_bridge *br,
 		     int cmd, bool *changed,
 		     struct netlink_ext_ack *extack)
 {
+	struct bridge_vlan_info vinfo;
 	struct bridge_vlan_info *vinfo_curr = NULL;
 	struct bridge_vlan_info *vinfo_last = NULL;
 	struct nlattr *attr;
 	struct vtunnel_info tinfo_last = {};
 	struct vtunnel_info tinfo_curr = {};
 	int err = 0, rem;
+	u8 vids[IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES];
+	u16 i, j, vid = 0;
+	u8 mask;
 
 	nla_for_each_nested(attr, af_spec, rem) {
 		err = 0;
@@ -838,6 +845,25 @@ static int br_afspec(struct net_bridge *br,
 						   extack);
 			if (err)
 				return err;
+			break;
+		case IFLA_BRIDGE_VLAN_BLOCK:
+			if (nla_len(attr) != IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES)
+				return -EINVAL;
+			memcpy(vids, nla_data(attr), IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES);
+			for(i = 0, vid = 0; i < IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES; ++i) {
+				for(j = 0, mask = 1; j < 8; ++j, mask <<= 1) {
+					if (vids[i] & mask) {
+						vinfo.flags = 0;
+						vinfo.vid = vid;
+						err = br_process_vlan_info(br, p, cmd, &vinfo,
+									&vinfo_last, changed,
+									extack);
+						if (err)
+							return err;
+					}
+					vid++;
+				}
+			}
 			break;
 		case IFLA_BRIDGE_MRP:
 			err = br_mrp_parse(br, p, attr, cmd, extack);
@@ -902,6 +928,8 @@ static const struct nla_policy br_port_policy[IFLA_BRPORT_MAX + 1] = {
 	[IFLA_BRPORT_MCAST_MAX_GROUPS] = { .type = NLA_U32 },
 	[IFLA_BRPORT_NEIGH_VLAN_SUPPRESS] = NLA_POLICY_MAX(NLA_U8, 1),
 	[IFLA_BRPORT_BACKUP_NHID] = { .type = NLA_U32 },
+	[IFLA_BRPORT_FLUSH_VID] = {.type = NLA_BINARY,
+		.len = IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES},
 };
 
 /* Change the state of the port and notify spanning tree */
@@ -943,9 +971,12 @@ static void br_set_port_flag(struct net_bridge_port *p, struct nlattr *tb[],
 static int br_setport(struct net_bridge_port *p, struct nlattr *tb[],
 		      struct netlink_ext_ack *extack)
 {
+	u8 vids[IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES];
 	unsigned long old_flags, changed_mask;
 	bool br_vlan_tunnel_old;
+	u16 i, j, vid;
 	int err;
+	u8 mask;
 
 	old_flags = p->flags;
 	br_vlan_tunnel_old = (old_flags & BR_VLAN_TUNNEL) ? true : false;
@@ -1019,6 +1050,19 @@ static int br_setport(struct net_bridge_port *p, struct nlattr *tb[],
 
 	if (tb[IFLA_BRPORT_FLUSH])
 		br_fdb_delete_by_port(p->br, p, 0, 0);
+
+	if (tb[IFLA_BRPORT_FLUSH_VID]) {
+		if (nla_len(tb[IFLA_BRPORT_FLUSH_VID]) != IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES)
+			return -EINVAL;
+		memcpy(vids, nla_data(tb[IFLA_BRPORT_FLUSH_VID]), IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES);
+		for (i = 0, vid = 0; i < IFLA_BRIDGE_VLAN_BITMASK_LEN_BYTES; ++i) {
+			for (j = 0, mask = 1; j < 8; ++j, mask <<= 1) {
+				if (vids[i] & mask)
+					br_fdb_delete_by_port(p->br, p, vid, 0);
+				vid++;
+			}
+		}
+	}
 
 #ifdef CONFIG_BRIDGE_IGMP_SNOOPING
 	if (tb[IFLA_BRPORT_MULTICAST_ROUTER]) {

@@ -81,6 +81,7 @@ enum switchdev_obj_id {
 	SWITCHDEV_OBJ_ID_IN_TEST_MRP,
 	SWITCHDEV_OBJ_ID_IN_ROLE_MRP,
 	SWITCHDEV_OBJ_ID_IN_STATE_MRP,
+	SWITCHDEV_OBJ_ID_NODE_HSR,
 };
 
 struct switchdev_obj {
@@ -141,6 +142,7 @@ struct switchdev_obj_ring_test_mrp {
 	u32 ring_id;
 	u32 period;
 	bool monitor;
+	u8 best_mac[ETH_ALEN];
 };
 
 #define SWITCHDEV_OBJ_RING_TEST_MRP(OBJ) \
@@ -200,6 +202,15 @@ struct switchdev_obj_in_state_mrp {
 
 #define SWITCHDEV_OBJ_IN_STATE_MRP(OBJ) \
 	container_of((OBJ), struct switchdev_obj_in_state_mrp, obj)
+
+struct switchdev_obj_node_hsr {
+	struct switchdev_obj obj;
+	struct net_device *hsr;
+	unsigned char addr_A[ETH_ALEN];
+};
+
+#define SWITCHDEV_OBJ_NODE_HSR(OBJ) \
+	container_of((OBJ), struct switchdev_obj_node_hsr, obj)
 
 struct switchdev_brport {
 	struct net_device *dev;
@@ -523,6 +534,7 @@ switchdev_handle_port_attr_set(struct net_device *dev,
 {
 	return 0;
 }
+
 #endif
 
 #endif /* _LINUX_SWITCHDEV_H_ */
