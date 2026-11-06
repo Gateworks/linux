@@ -156,6 +156,9 @@ static int i2c_mux_pinctrl_probe(struct platform_device *pdev)
 			goto err_del_adapter;
 	}
 
+	/* Bring devices on the mux in a welldefined state (idle state only) */
+	if (muxc->deselect)
+		i2c_mux_pinctrl_deselect(muxc, 0);
 	return 0;
 
 err_del_adapter:
